@@ -4,13 +4,12 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - "ZWEC_Android_Project.zip"
+      - "ZWEC_Android_Project_v2.zip"
       - ".github/workflows/android.yml"
 
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -26,13 +25,23 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Extract ZWEC project
-        run: |
-          unzip -q ZWEC_Android_Project.zip -d extracted
+      - name: Extract project
+        run: unzip -q ZWEC_Android_Project_v2.zip -d extracted
 
-      - name: Build APK
+      - name: Build APK (retry on temporary repository errors)
         working-directory: extracted/ZWEC_Android_Project
-        run: gradle assembleDebug
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            echo "Build attempt ${attempt}"
+            if gradle assembleDebug --no-daemon --stacktrace; then
+              exit 0
+            fi
+            if [ "${attempt}" -lt 3 ]; then
+              sleep $((attempt * 45))
+            fi
+          done
+          exit 1
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
