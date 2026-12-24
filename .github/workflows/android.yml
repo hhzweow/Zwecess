@@ -21,11 +21,10 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
-          cache: gradle
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -41,16 +40,13 @@ jobs:
             ! -path "./.git/*" -print -quit)
 
           if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: Repository ichida ZIP topilmadi!"
+            echo "ERROR: ZIP fayl topilmadi!"
             exit 1
           fi
 
-          echo "Topilgan ZIP: $ZIP_FILE"
-
+          echo "ZIP: $ZIP_FILE"
           mkdir -p extracted
           unzip -q "$ZIP_FILE" -d extracted
-
-          echo "ZIP muvaffaqiyatli ochildi."
 
       - name: Find Android project
         id: project
@@ -64,15 +60,14 @@ jobs:
             -print -quit)
 
           if [ -z "$PROJECT_FILE" ]; then
-            echo "ERROR: settings.gradle fayli topilmadi!"
-            find extracted -maxdepth 4 -type f
+            echo "ERROR: Android loyiha topilmadi!"
+            find extracted -maxdepth 5 -type f
             exit 1
           fi
 
           PROJECT_DIR=$(dirname "$PROJECT_FILE")
-
           echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
-          echo "Loyiha papkasi: $PROJECT_DIR"
+          echo "Loyiha: $PROJECT_DIR"
 
       - name: Build APK
         shell: bash
@@ -83,23 +78,21 @@ jobs:
           cd "$PROJECT_DIR"
 
           for attempt in 1 2 3; do
-            echo "APK build urinish: $attempt"
+            echo "Build urinish: $attempt"
 
-            if gradle assembleDebug --no-daemon; then
-              echo "APK build muvaffaqiyatli!"
+            if gradle assembleDebug --no-daemon --stacktrace; then
               exit 0
             fi
 
             if [ "$attempt" -lt 3 ]; then
-              echo "Build xatosi. 45 soniya kutamiz..."
               sleep 45
             fi
           done
 
-          echo "ERROR: APK build amalga oshmadi."
+          echo "ERROR: APK yig'ilmadi!"
           exit 1
 
-      - name: Find generated APK
+      - name: Find APK
         id: apk
         shell: bash
         run: |
@@ -110,11 +103,11 @@ jobs:
             -print -quit)
 
           if [ -z "$APK_FILE" ]; then
-            echo "ERROR: APK fayli topilmadi!"
+            echo "ERROR: APK topilmadi!"
             exit 1
           fi
 
-          echo "APK topildi: $APK_FILE"
+          echo "APK: $APK_FILE"
           echo "apk_path=$APK_FILE" >> "$GITHUB_OUTPUT"
 
       - name: Upload APK
