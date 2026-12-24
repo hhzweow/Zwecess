@@ -4,12 +4,18 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - "ZWEC_Android_Project_v2.zip"
+      - "**.zip"
       - ".github/workflows/android.yml"
+
+permissions:
+  contents: read
 
 jobs:
   build:
+    name: Build ZWEC APK
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -19,32 +25,102 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
 
-      - name: Extract project
-        run: unzip -q ZWEC_Android_Project_v2.zip -d extracted
-
-      - name: Build APK (retry on temporary repository errors)
-        working-directory: extracted/ZWEC_Android_Project
+      - name: Find and extract ZIP
         shell: bash
         run: |
+          set -e
+
+          ZIP_FILE=$(find . -type f -iname "*.zip" \
+            ! -path "./.git/*" -print -quit)
+
+          if [ -z "$ZIP_FILE" ]; then
+            echo "ERROR: Repository ichida ZIP topilmadi!"
+            exit 1
+          fi
+
+          echo "Topilgan ZIP: $ZIP_FILE"
+
+          mkdir -p extracted
+          unzip -q "$ZIP_FILE" -d extracted
+
+          echo "ZIP muvaffaqiyatli ochildi."
+
+      - name: Find Android project
+        id: project
+        shell: bash
+        run: |
+          set -e
+
+          PROJECT_FILE=$(find extracted -type f \
+            \( -name "settings.gradle" -o \
+               -name "settings.gradle.kts" \) \
+            -print -quit)
+
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "ERROR: settings.gradle fayli topilmadi!"
+            find extracted -maxdepth 4 -type f
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$PROJECT_FILE")
+
+          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "Loyiha papkasi: $PROJECT_DIR"
+
+      - name: Build APK
+        shell: bash
+        env:
+          PROJECT_DIR: ${{ steps.project.outputs.project_dir }}
+        run: |
+          set -e
+          cd "$PROJECT_DIR"
+
           for attempt in 1 2 3; do
-            echo "Build attempt ${attempt}"
-            if gradle assembleDebug --no-daemon --stacktrace; then
+            echo "APK build urinish: $attempt"
+
+            if gradle assembleDebug --no-daemon; then
+              echo "APK build muvaffaqiyatli!"
               exit 0
             fi
-            if [ "${attempt}" -lt 3 ]; then
-              sleep $((attempt * 45))
+
+            if [ "$attempt" -lt 3 ]; then
+              echo "Build xatosi. 45 soniya kutamiz..."
+              sleep 45
             fi
           done
+
+          echo "ERROR: APK build amalga oshmadi."
           exit 1
+
+      - name: Find generated APK
+        id: apk
+        shell: bash
+        run: |
+          set -e
+
+          APK_FILE=$(find extracted -type f \
+            -path "*/build/outputs/apk/debug/*.apk" \
+            -print -quit)
+
+          if [ -z "$APK_FILE" ]; then
+            echo "ERROR: APK fayli topilmadi!"
+            exit 1
+          fi
+
+          echo "APK topildi: $APK_FILE"
+          echo "apk_path=$APK_FILE" >> "$GITHUB_OUTPUT"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: ZWEC-APK
-          path: extracted/ZWEC_Android_Project/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ steps.apk.outputs.apk_path }}
+          if-no-files-found: error
+          retention-days: 14
